@@ -1,2 +1,5 @@
-./wltrbar
-./wltrbar-dev
+/wltrbar
+/wltrbar-dev
+/docs/
+*_test.go
+*.backup

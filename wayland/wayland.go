@@ -4,7 +4,6 @@ package wayland
 #cgo pkg-config: wayland-client
 #include <stdint.h>
 #include <stdlib.h>
-#include <poll.h>
 #include "bar.h"
 */
 import "C"
@@ -76,7 +75,11 @@ func goOnClosed() {
 //export goOnToplevel
 func goOnToplevel(id C.uint32_t, ev C.int, s *C.char, state C.uint32_t) {
 	if f := handler().Toplevel; f != nil {
-		f(uint32(id), ToplevelEvent(ev), C.GoString(s), uint32(state))
+		var str string
+		if s != nil {
+			str = C.GoString(s)
+		}
+		f(uint32(id), ToplevelEvent(ev), str, uint32(state))
 	}
 }
 
@@ -122,21 +125,25 @@ func MenuCommit() { C.bar_menu_commit() }
 // MenuBuffer returns the popup's SHM pixels (ARGB8888).
 func MenuBuffer() (pix []byte, w, h, stride int) {
 	p := C.bar_menu_data()
-	if p == nil {
+	w, h = int(C.bar_menu_width()), int(C.bar_menu_height())
+	if p == nil || w <= 0 || h <= 0 {
 		return nil, 0, 0, 0
 	}
-	w, h = int(C.bar_menu_width()), int(C.bar_menu_height())
-	return unsafe.Slice((*byte)(unsafe.Pointer(p)), w*4*h), w, h, w * 4
+	stride = w * 4
+	return unsafe.Slice((*byte)(unsafe.Pointer(p)), stride*h), w, h, stride
 }
 
 func Connect() error {
-	switch C.bar_connect() {
+	switch rc := C.bar_connect(); rc {
+	case 0:
+		return nil
 	case -1:
 		return errors.New("cannot connect to Wayland display")
 	case -2:
 		return errors.New("compositor lacks wl_compositor, wl_shm or zwlr_layer_shell_v1")
+	default:
+		return errors.New("wayland connect failed with unknown error")
 	}
-	return nil
 }
 
 func Disconnect() { C.bar_disconnect() }
@@ -150,19 +157,19 @@ func Create(height int) error {
 
 func Activate(id uint32) { C.bar_activate(C.uint32_t(id)) }
 
-func Minimize(id uint32)   { C.bar_toplevel_action(C.uint32_t(id), 0) }
-func Unminimize(id uint32) { C.bar_toplevel_action(C.uint32_t(id), 1) }
-func Close(id uint32)      { C.bar_toplevel_action(C.uint32_t(id), 2) }
+func Minimize(id uint32)   { C.bar_toplevel_action(C.uint32_t(id), C.int(0)) }
+func Unminimize(id uint32) { C.bar_toplevel_action(C.uint32_t(id), C.int(1)) }
+func Close(id uint32)      { C.bar_toplevel_action(C.uint32_t(id), C.int(2)) }
 
 func Commit() { C.bar_commit() }
 
 // Buffer returns the SHM pixel memory (ARGB8888) as a Go slice. Valid until the next Configure.
 func Buffer() (pix []byte, w, h, stride int) {
 	p := C.bar_data()
-	if p == nil {
+	w, h, stride = int(C.bar_width()), int(C.bar_height()), int(C.bar_stride())
+	if p == nil || w <= 0 || h <= 0 || stride < w*4 {
 		return nil, 0, 0, 0
 	}
-	w, h, stride = int(C.bar_width()), int(C.bar_height()), int(C.bar_stride())
 	return unsafe.Slice((*byte)(unsafe.Pointer(p)), stride*h), w, h, stride
 }
 
@@ -170,16 +177,33 @@ func Buffer() (pix []byte, w, h, stride int) {
 // Run returns when tick returns false.
 func Run(wake int, timeoutMs int, tick func() bool) error {
 	fd := int32(C.bar_fd())
+	fds := []unix.PollFd{
+		{Fd: fd, Events: unix.POLLIN},
+		{Fd: int32(wake), Events: unix.POLLIN},
+	}
 	for {
 		for C.bar_prepare_read() != 0 {
-			C.bar_dispatch_pending()
+			if C.bar_dispatch_pending() < 0 {
+				return errors.New("wayland dispatch error")
+			}
 		}
-		C.bar_flush()
-		fds := []unix.PollFd{{Fd: fd, Events: unix.POLLIN}, {Fd: int32(wake), Events: unix.POLLIN}}
-		_, err := unix.Poll(fds, timeoutMs)
-		if err != nil && err != unix.EINTR {
+		if C.bar_flush() < 0 {
 			C.bar_cancel_read()
+			return errors.New("wayland flush error")
+		}
+		fds[0].Revents = 0
+		fds[1].Revents = 0
+		_, err := unix.Poll(fds, timeoutMs)
+		if err != nil {
+			C.bar_cancel_read()
+			if err == unix.EINTR {
+				continue
+			}
 			return err
+		}
+		if fds[0].Revents&(unix.POLLERR|unix.POLLHUP|unix.POLLNVAL) != 0 {
+			C.bar_cancel_read()
+			return errors.New("wayland display connection closed")
 		}
 		if fds[0].Revents&unix.POLLIN != 0 {
 			if C.bar_read_events() < 0 {

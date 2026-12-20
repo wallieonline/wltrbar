@@ -3,81 +3,71 @@ package ui
 
 import "image/color"
 
-// Panel constants (Background 1)
 const (
-	PanelPosition     = "bottom"
-	PanelHeight       = 32
-	PanelPaddingX     = 4
-	PanelPaddingY     = 2
-	PanelSpacing      = 4 // Spacing between main components (Taskbar, Tray, Clock)
-	PanelBgColor      = 0xffeeeeee // #eeeeee with full alpha
-	PanelBorderColor  = 0xffbbbbbb // #bbbbbb with full alpha
-	PanelBorderWidth  = 1
-	PanelRounded      = 0
+	PanelPosition    = "bottom"
+	PanelHeight      = 32
+	PanelPaddingX    = 4
+	PanelPaddingY    = 2
+	PanelSpacing     = 4
+	PanelBgColor     = 0xffeeeeee
+	PanelBorderColor = 0xffbbbbbb
+	PanelBorderWidth = 1
+	PanelRounded     = 0
 )
 
-// Taskbar constants
 const (
 	TaskbarPaddingX = 0
 	TaskbarPaddingY = 0
-	TaskbarSpacing  = 2 // Spacing between task buttons
+	TaskbarSpacing  = 2
 )
 
-// Task button constants
 const (
-	TaskMaxWidth  = 140
-	TaskMaxHeight = 35
-	TaskPaddingX  = 4
-	TaskPaddingY  = 3
+	TaskMaxWidth        = 140
+	TaskMaxHeight       = 35
+	TaskPaddingX        = 4
+	TaskPaddingY        = 3
 	TaskIconTextSpacing = 4
-	TaskFont      = "sans 8"
-	TaskTextColor = 0xff222222 // #222222 with full alpha
-	TaskCentered  = true
+	TaskFont            = "sans 9"
+	TaskTextColor       = 0xff222222
+	TaskCentered        = true
 )
 
-// Task background colors (Background 2, 3, 4)
 const (
-	// Default / Iconified Task (Background 2)
-	TaskBgDefault     = 0xffeeeeee // #eeeeee
-	TaskBorderDefault = 0xffeeeeee // #eeeeee
-	TaskHoverDefault  = 0xffcccccc // #cccccc (hover border)
-	TaskPressedDefault = 0xffcccccc // #cccccc (pressed fill)
-	TaskRounded       = 5
+	TaskBgDefault      = 0xffeeeeee
+	TaskBorderDefault  = 0xffeeeeee
+	TaskHoverDefault   = 0xffcccccc
+	TaskPressedDefault = 0xffcccccc
+	TaskRounded        = 5
 
-	// Active Task (Background 3)
-	TaskBgActive     = 0xffdddddd // #dddddd
-	TaskBorderActive = 0xff999999 // #999999
-	TaskHoverActive  = 0xffeeeeee // #eeeeee (hover fill)
-	TaskBorderHoverActive = 0xffaaaaaa // #aaaaaa (hover border)
-	TaskPressedActive = 0xffcccccc // #cccccc (pressed fill)
-	TaskBorderPressedActive = 0xff999999 // #999999 (pressed border)
+	TaskBgActive            = 0xffdddddd
+	TaskBorderActive        = 0xff999999
+	TaskHoverActive         = 0xffeeeeee
+	TaskBorderHoverActive   = 0xffaaaaaa
+	TaskPressedActive       = 0xffcccccc
+	TaskBorderPressedActive = 0xff999999
 
-	// Urgent Task (Background 4)
-	TaskBgUrgent     = 0xffaa4400 // #aa4400
-	TaskBorderUrgent = 0xffaa7733 // #aa7733
+	TaskBgUrgent     = 0xffaa4400
+	TaskBorderUrgent = 0xffaa7733
 )
 
-// System tray / Systray constants (Background 8)
 const (
-	TrayPaddingX = 4
-	TrayPaddingY = 0
-	TraySpacing  = 2 // Spacing between tray icons
-	TrayIconSize = 22
-	TrayBgColor  = 0xffdddddd // #dddddd
+	TrayPaddingX    = 4
+	TrayPaddingY    = 0
+	TraySpacing     = 2
+	TrayIconSize    = 22
+	TrayBgColor     = 0xffdddddd
 	TrayBorderWidth = 0
-	TrayRounded  = 3
+	TrayRounded     = 3
 )
 
-// Clock constants (Background 0 - transparent)
 const (
-	ClockPaddingX = 1
-	ClockPaddingY = 0
-	ClockTimeFont = "sans bold 8"
-	ClockDateFont = "sans 7"
-	ClockTextColor = 0xff222222 // #222222
+	ClockPaddingX  = 1
+	ClockPaddingY  = 0
+	ClockTimeFont  = "sans bold 8"
+	ClockDateFont  = "sans 7"
+	ClockTextColor = 0xff222222
 )
 
-// Color helpers
 func PanelBg() color.Color {
 	return color.NRGBA{R: 0xee, G: 0xee, B: 0xee, A: 0xff}
 }

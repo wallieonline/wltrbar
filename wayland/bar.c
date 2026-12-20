@@ -88,7 +88,6 @@ static void ls_configure(void *d, struct zwlr_layer_surface_v1 *s, uint32_t seri
 static void ls_closed(void *d, struct zwlr_layer_surface_v1 *s) { goOnClosed(); }
 static const struct zwlr_layer_surface_v1_listener ls_listener = { ls_configure, ls_closed };
 
-/* foreign toplevel */
 static struct toplevel *find_top(struct zwlr_foreign_toplevel_handle_v1 *h) {
 	for (struct toplevel *t = S.tops; t; t = t->next) if (t->h == h) return t;
 	return NULL;
@@ -133,7 +132,6 @@ static void ftm_toplevel(void *d, struct zwlr_foreign_toplevel_manager_v1 *m, st
 static void ftm_finished(void *d, struct zwlr_foreign_toplevel_manager_v1 *m) {}
 static const struct zwlr_foreign_toplevel_manager_v1_listener ftm_listener = { ftm_toplevel, ftm_finished };
 
-/* pointer */
 static int px, py;
 static void p_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) {
 	px = wl_fixed_to_int(x); py = wl_fixed_to_int(y);
@@ -173,7 +171,6 @@ static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
 static void seat_name(void *d, struct wl_seat *s, const char *n) {}
 static const struct wl_seat_listener seat_listener = { seat_caps, seat_name };
 
-/* popup menu */
 static void wm_ping(void *d, struct xdg_wm_base *b, uint32_t serial) { xdg_wm_base_pong(b, serial); }
 static const struct xdg_wm_base_listener wm_listener = { wm_ping };
 
@@ -234,7 +231,6 @@ uint8_t *bar_menu_data(void) { return S.mdata; }
 int bar_menu_width(void) { return S.mw; }
 int bar_menu_height(void) { return S.mh; }
 
-/* registry */
 static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
 	if (!strcmp(iface, wl_compositor_interface.name))
 		S.comp = wl_registry_bind(r, name, &wl_compositor_interface, ver < 4 ? ver : 4);
@@ -299,9 +295,9 @@ void bar_activate(uint32_t id) {
 void bar_toplevel_action(uint32_t id, int action) {
 	for (struct toplevel *t = S.tops; t; t = t->next) {
 		if (t->id != id) continue;
-		if (action == 0) zwlr_foreign_toplevel_handle_v1_set_minimized(t->h);
-		else if (action == 1) zwlr_foreign_toplevel_handle_v1_unset_minimized(t->h);
-		else if (action == 2) zwlr_foreign_toplevel_handle_v1_close(t->h);
+		if (action == ACTION_MINIMIZE) zwlr_foreign_toplevel_handle_v1_set_minimized(t->h);
+		else if (action == ACTION_UNMINIMIZE) zwlr_foreign_toplevel_handle_v1_unset_minimized(t->h);
+		else if (action == ACTION_CLOSE) zwlr_foreign_toplevel_handle_v1_close(t->h);
 		wl_display_flush(S.dpy);
 		return;
 	}

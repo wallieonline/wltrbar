@@ -16,22 +16,22 @@ type Pixmap struct {
 	Data   []byte
 }
 
-// Item represents a StatusNotifierItem
 type Item struct {
-	Service    string // as registered: bus name + object path
-	Bus        string
-	Path       dbus.ObjectPath
-	Iface      string // org.kde.StatusNotifierItem
-	Category   string
-	ID         string
-	Title      string
-	Status     string // Passive, Active or NeedsAttention
-	IconName   string
-	IconPixmap []Pixmap
-	Menu       dbus.ObjectPath
+	Service             string // as registered: bus name + object path
+	Bus                 string
+	Path                dbus.ObjectPath
+	Iface               string
+	Category            string
+	ID                  string
+	Title               string
+	Status              string // Passive, Active or NeedsAttention
+	IconName            string
+	IconPixmap          []Pixmap
+	AttentionIconName   string
+	AttentionIconPixmap []Pixmap
+	Menu                dbus.ObjectPath
 }
 
-// NewItem creates a new Item from a registered service string
 func NewItem(service string) *Item {
 	return &Item{
 		Service: service,
@@ -41,7 +41,6 @@ func NewItem(service string) *Item {
 	}
 }
 
-// Refresh fetches the current properties from the D-Bus service
 func (it *Item) Refresh(conn *dbus.Conn) error {
 	propsObj := conn.Object(it.Bus, it.Path)
 	var props map[string]dbus.Variant
@@ -74,6 +73,12 @@ func (it *Item) applyProperties(values map[string]dbus.Variant) {
 	}
 	if v, ok = values["IconPixmap"]; ok {
 		it.IconPixmap = decodePixmaps(v.Value())
+	}
+	if v, ok = values["AttentionIconName"]; ok {
+		it.AttentionIconName, _ = v.Value().(string)
+	}
+	if v, ok = values["AttentionIconPixmap"]; ok {
+		it.AttentionIconPixmap = decodePixmaps(v.Value())
 	}
 	if v, ok = values["Menu"]; ok {
 		it.Menu, _ = v.Value().(dbus.ObjectPath)
@@ -141,7 +146,6 @@ func (p Pixmap) Image() (img *image.NRGBA) {
 	return
 }
 
-// BestPixmap returns the smallest image of at least size, else the largest
 func BestPixmap(pixmaps []Pixmap, size int) (img *image.NRGBA) {
 	var best int
 	best = -1
@@ -158,35 +162,30 @@ func BestPixmap(pixmaps []Pixmap, size int) (img *image.NRGBA) {
 	return pixmaps[best].Image()
 }
 
-// Activate sends the Activate signal to the item
 func (it *Item) Activate(conn *dbus.Conn, x, y int32) error {
 	obj := conn.Object(it.Bus, it.Path)
 	call := obj.Call(it.Iface+".Activate", 0, x, y)
 	return call.Err
 }
 
-// ContextMenu sends the ContextMenu signal to the item
 func (it *Item) ContextMenu(conn *dbus.Conn, x, y int32) error {
 	obj := conn.Object(it.Bus, it.Path)
 	call := obj.Call(it.Iface+".ContextMenu", 0, x, y)
 	return call.Err
 }
 
-// Scroll sends the Scroll signal to the item
 func (it *Item) Scroll(conn *dbus.Conn, delta int32, orientation string) error {
 	obj := conn.Object(it.Bus, it.Path)
 	call := obj.Call(it.Iface+".Scroll", 0, delta, orientation)
 	return call.Err
 }
 
-// SecondaryActivate sends the SecondaryActivate signal to the item
 func (it *Item) SecondaryActivate(conn *dbus.Conn, x, y int32) error {
 	obj := conn.Object(it.Bus, it.Path)
 	call := obj.Call(it.Iface+".SecondaryActivate", 0, x, y)
 	return call.Err
 }
 
-// IsAppIndicator reports a libappindicator/ayatana item
 func (it *Item) IsAppIndicator() bool {
 	return strings.HasPrefix(string(it.Path), "/org/ayatana/NotificationItem") ||
 		strings.HasPrefix(string(it.Path), "/org/canonical/NotificationItem")

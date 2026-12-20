@@ -15,28 +15,23 @@ import (
 	"unsafe"
 )
 
-// Surface represents a Cairo surface
 type Surface struct {
 	ptr *C.cairo_surface_t
-	Ptr unsafe.Pointer // For external surface creation (e.g., xlib)
+	Ptr unsafe.Pointer
 }
 
-// Context represents a Cairo drawing context
 type Context struct {
 	ptr *C.cairo_t
 }
 
-// Layout represents a Pango layout
 type Layout struct {
 	ptr *C.PangoLayout
 }
 
-// FontDescription represents a Pango font description
 type FontDescription struct {
 	ptr *C.PangoFontDescription
 }
 
-// NewImageSurface creates a new image surface for rendering to a buffer
 func NewImageSurface(data []byte, width, height int) (*Surface, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -62,18 +57,14 @@ func NewImageSurface(data []byte, width, height int) (*Surface, error) {
 // NewXlibSurface creates a new cairo xlib surface for rendering to an X11 window
 // This is a placeholder - full implementation requires X11 display pointer
 func NewXlibSurface(display uintptr, drawable uint32, width, height int) (*Surface, error) {
-	// For now, use image surface as placeholder
-	// Full implementation would use cairo_xlib_surface_create
 	data := make([]byte, width*height*4)
 	return NewImageSurface(data, width, height)
 }
 
-// Flush flushes pending drawing to the underlying buffer
 func (s *Surface) Flush() {
 	C.cairo_surface_flush(s.ptr)
 }
 
-// NewContext creates a new Cairo context for a surface
 func (s *Surface) NewContext() *Context {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -89,10 +80,10 @@ func (s *Surface) NewContext() *Context {
 	if ptr == nil {
 		return nil
 	}
+	C.cairo_set_antialias(ptr, C.CAIRO_ANTIALIAS_DEFAULT)
 	return &Context{ptr: ptr}
 }
 
-// Destroy destroys the surface and frees its resources
 func (s *Surface) Destroy() {
 	if s.ptr != nil {
 		C.cairo_surface_destroy((*C.cairo_surface_t)(s.ptr))
@@ -100,7 +91,6 @@ func (s *Surface) Destroy() {
 	}
 }
 
-// Destroy destroys the context and frees its resources
 func (c *Context) Destroy() {
 	if c.ptr != nil {
 		C.cairo_destroy(c.ptr)
@@ -108,67 +98,54 @@ func (c *Context) Destroy() {
 	}
 }
 
-// SetSourceRGBA sets the source color for drawing operations
 func (c *Context) SetSourceRGBA(r, g, b, a float64) {
 	C.cairo_set_source_rgba(c.ptr, C.double(r), C.double(g), C.double(b), C.double(a))
 }
 
-// SetLineWidth sets the line width for stroking operations
 func (c *Context) SetLineWidth(width float64) {
 	C.cairo_set_line_width(c.ptr, C.double(width))
 }
 
-// Paint paints the current source everywhere within the current clip region
 func (c *Context) Paint() {
 	C.cairo_paint(c.ptr)
 }
 
-// Fill fills the current path
 func (c *Context) Fill() {
 	C.cairo_fill(c.ptr)
 }
 
-// Stroke strokes the current path
 func (c *Context) Stroke() {
 	C.cairo_stroke(c.ptr)
 }
 
-// Rectangle adds a rectangle to the current path
 func (c *Context) Rectangle(x, y, width, height float64) {
 	C.cairo_rectangle(c.ptr, C.double(x), C.double(y), C.double(width), C.double(height))
 }
 
-// MoveTo moves the current point to (x, y)
 func (c *Context) MoveTo(x, y float64) {
 	C.cairo_move_to(c.ptr, C.double(x), C.double(y))
 }
 
-// LineTo adds a line to the current path
 func (c *Context) LineTo(x, y float64) {
 	C.cairo_line_to(c.ptr, C.double(x), C.double(y))
 }
 
-// ClosePath closes the current path
 func (c *Context) ClosePath() {
 	C.cairo_close_path(c.ptr)
 }
 
-// Arc adds a circular arc to the current path
 func (c *Context) Arc(xc, yc, radius, angle1, angle2 float64) {
 	C.cairo_arc(c.ptr, C.double(xc), C.double(yc), C.double(radius), C.double(angle1), C.double(angle2))
 }
 
-// Save saves the current state
 func (c *Context) Save() {
 	C.cairo_save(c.ptr)
 }
 
-// Restore restores the previous state
 func (c *Context) Restore() {
 	C.cairo_restore(c.ptr)
 }
 
-// NewPangoLayout creates a new Pango layout for the context
 func (c *Context) NewPangoLayout() *Layout {
 	ptr := C.pango_cairo_create_layout(c.ptr)
 	if ptr == nil {
@@ -177,17 +154,14 @@ func (c *Context) NewPangoLayout() *Layout {
 	return &Layout{ptr: ptr}
 }
 
-// SetPangoLayout sets the Pango layout for drawing text
 func (c *Context) SetPangoLayout(layout *Layout) {
 	C.pango_cairo_update_layout(c.ptr, layout.ptr)
 }
 
-// ShowPangoLayout draws the Pango layout
 func (c *Context) ShowPangoLayout(layout *Layout) {
 	C.pango_cairo_show_layout(c.ptr, layout.ptr)
 }
 
-// SetText sets the text of the layout
 func (l *Layout) SetText(text string) {
 	cstr := C.CString(text)
 	defer C.free(unsafe.Pointer(cstr))
@@ -199,12 +173,10 @@ func (l *Layout) SetWidth(width int) {
 	C.pango_layout_set_width(l.ptr, C.int(width))
 }
 
-// SetEllipsize sets the ellipsization mode for the layout
 func (l *Layout) SetEllipsize(mode EllipsizeMode) {
 	C.pango_layout_set_ellipsize(l.ptr, C.PangoEllipsizeMode(mode))
 }
 
-// SetAlignment sets the alignment of the layout
 func (l *Layout) SetAlignment(align Alignment) {
 	C.pango_layout_set_alignment(l.ptr, C.PangoAlignment(align))
 }
@@ -216,12 +188,10 @@ func (l *Layout) GetSize() (width, height int) {
 	return int(w), int(h)
 }
 
-// SetFontDescription sets the font description for the layout
 func (l *Layout) SetFontDescription(fd *FontDescription) {
 	C.pango_layout_set_font_description(l.ptr, fd.ptr)
 }
 
-// Destroy destroys the layout and frees its resources
 func (l *Layout) Destroy() {
 	if l.ptr != nil {
 		C.g_object_unref(C.gpointer(l.ptr))
@@ -229,7 +199,6 @@ func (l *Layout) Destroy() {
 	}
 }
 
-// FontDescriptionFromString creates a font description from a string (e.g., "sans 8")
 func FontDescriptionFromString(str string) *FontDescription {
 	cstr := C.CString(str)
 	defer C.free(unsafe.Pointer(cstr))
@@ -240,7 +209,6 @@ func FontDescriptionFromString(str string) *FontDescription {
 	return &FontDescription{ptr: ptr}
 }
 
-// Destroy destroys the font description and frees its resources
 func (fd *FontDescription) Destroy() {
 	if fd.ptr != nil {
 		C.pango_font_description_free(fd.ptr)
@@ -248,7 +216,6 @@ func (fd *FontDescription) Destroy() {
 	}
 }
 
-// EllipsizeMode represents Pango ellipsization modes
 type EllipsizeMode int
 
 const (
@@ -258,7 +225,6 @@ const (
 	EllipsizeEnd    EllipsizeMode = C.PANGO_ELLIPSIZE_END
 )
 
-// Alignment represents Pango alignment modes
 type Alignment int
 
 const (
@@ -267,7 +233,6 @@ const (
 	AlignRight  Alignment = C.PANGO_ALIGN_RIGHT
 )
 
-// CairoError represents a Cairo error
 type CairoError struct {
 	Message string
 }

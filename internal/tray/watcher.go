@@ -1,4 +1,3 @@
-// Package tray implements the StatusNotifierItem (SNI) system tray via D-Bus.
 package tray
 
 import (
@@ -18,10 +17,8 @@ const (
 	DefaultItemPath = "/StatusNotifierItem"
 )
 
-// ErrWatcherExists means another program already is the watcher
 var ErrWatcherExists = fmt.Errorf("tray: a StatusNotifierWatcher is already running")
 
-// Watcher keeps the list of registered items
 type Watcher struct {
 	conn       *dbus.Conn
 	props      *prop.Properties
@@ -39,7 +36,6 @@ func NewWatcher(conn *dbus.Conn) (w *Watcher, err error) {
 	var node *introspect.Node
 	w = &Watcher{conn: conn, hosts: make(map[string]bool)}
 
-	// Export watcher object for both interfaces
 	for _, iface := range []string{KdeWatcher, FreeWatcher} {
 		err = conn.Export(w, WatcherPath, iface)
 		if err != nil {
@@ -47,7 +43,6 @@ func NewWatcher(conn *dbus.Conn) (w *Watcher, err error) {
 		}
 	}
 
-	// Set up properties
 	spec = prop.Map{}
 	for _, iface := range []string{KdeWatcher, FreeWatcher} {
 		spec[iface] = map[string]*prop.Prop{
@@ -61,7 +56,6 @@ func NewWatcher(conn *dbus.Conn) (w *Watcher, err error) {
 		return nil, fmt.Errorf("failed to export properties: %w", err)
 	}
 
-	// Set up introspection
 	node = &introspect.Node{
 		Name: WatcherPath,
 		Interfaces: []introspect.Interface{
@@ -91,7 +85,6 @@ func NewWatcher(conn *dbus.Conn) (w *Watcher, err error) {
 	return
 }
 
-// Close gives up both names and unexports the object
 func (w *Watcher) Close() {
 	for _, name := range []string{KdeWatcher, FreeWatcher} {
 		w.conn.ReleaseName(name)
@@ -101,7 +94,6 @@ func (w *Watcher) Close() {
 	w.conn.Export(nil, WatcherPath, "org.freedesktop.DBus.Introspectable")
 }
 
-// Items returns the registered items
 func (w *Watcher) Items() (items []string) {
 	w.mu.Lock()
 	items = append(items, w.items...)
@@ -124,7 +116,6 @@ func (w *Watcher) RegisterStatusNotifierItem(sender dbus.Sender, service string)
 	return nil
 }
 
-// RegisterStatusNotifierHost registers a host
 func (w *Watcher) RegisterStatusNotifierHost(sender dbus.Sender, service string) *dbus.Error {
 	var first bool
 	w.mu.Lock()
@@ -203,7 +194,6 @@ func (w *Watcher) emit(member string, args ...any) {
 	}
 }
 
-// ItemBus returns the bus name of a registered item string
 func ItemBus(item string) string {
 	i := strings.Index(item, "/")
 	if i < 0 {
@@ -212,7 +202,6 @@ func ItemBus(item string) string {
 	return item[:i]
 }
 
-// ItemPath returns the object path of a registered item string
 func ItemPath(item string) dbus.ObjectPath {
 	i := strings.Index(item, "/")
 	if i < 0 {
@@ -221,7 +210,6 @@ func ItemPath(item string) dbus.ObjectPath {
 	return dbus.ObjectPath(item[i:])
 }
 
-// watcherInterface describes the watcher interface for introspection
 func watcherInterface(name string) introspect.Interface {
 	service := []introspect.Arg{{Name: "service", Type: "s", Direction: "in"}}
 	return introspect.Interface{

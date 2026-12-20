@@ -2,6 +2,12 @@
 #define BAR_H
 #include <stdint.h>
 
+enum toplevel_action {
+	ACTION_MINIMIZE = 0,
+	ACTION_UNMINIMIZE = 1,
+	ACTION_CLOSE = 2
+};
+
 int  bar_connect(void);
 void bar_disconnect(void);
 int  bar_create(int height);

@@ -135,6 +135,7 @@ func main() {
 	}
 	var menu *ui.Menu
 	menuDirty := false
+	menuPressed := -1
 	closeMenu := func() {
 		wayland.MenuClose()
 		menu = nil
@@ -215,10 +216,18 @@ func main() {
 				menu.Hover = -1
 				menuDirty = true
 			case wayland.PtrPress:
-				if i := menu.ItemAt(y); i >= 0 && b == btnLeft {
+				menuPressed = -1
+				if b == btnLeft {
+					menuPressed = menu.ItemAt(y)
+				}
+			case wayland.PtrRelease:
+				if i := menu.ItemAt(y); i >= 0 && i == menuPressed && b == btnLeft {
 					act := menu.Items[i].Action
+					menuPressed = -1
 					closeMenu()
-					act()
+					if act != nil {
+						act()
+					}
 				}
 			}
 		},
@@ -273,6 +282,10 @@ func main() {
 				}
 				panel.HandleMouseScroll(float64(x), float64(y), dir)
 			case wayland.PtrPress:
+				if menu != nil {
+					closeMenu()
+					return
+				}
 				btn := map[uint32]int{btnLeft: 1, btnRight: 3}[b]
 				if btn != 0 {
 					panel.HandleMouseClick(float64(x), float64(y), btn)
@@ -292,17 +305,77 @@ func main() {
 		trayMgr.OnAdd = func(id string) { panel.AddTrayIcon(id, nil); dirty = true }
 		trayMgr.OnRemove = func(id string) { panel.RemoveTrayIcon(id); dirty = true }
 		trayMgr.OnIcon = func(id string, d []byte, w, h int) { panel.SetTrayIconPixmap(id, d, w, h); dirty = true }
+		var openTrayMenu func(id string, node *tray.MenuNode, x int, back func())
+		openTrayMenu = func(id string, node *tray.MenuNode, x int, back func()) {
+			var items []ui.MenuItem
+			if back != nil {
+				items = append(items, ui.MenuItem{Label: "‹ Terug", Action: back}, ui.MenuItem{Separator: true})
+			}
+			for _, c := range node.Children {
+				c := c
+				it := ui.MenuItem{Label: c.Label, Separator: c.Separator, Disabled: !c.Enabled}
+				switch c.Toggle {
+				case "checkmark":
+					it.Check = 1
+				case "radio":
+					it.Check = 2
+				}
+				it.Checked = c.ToggleState == 1
+				if c.HasChildren {
+					it.Submenu = true
+					it.Action = func() { openTrayMenu(id, c, x, func() { openTrayMenu(id, node, x, back) }) }
+				} else {
+					it.Action = func() {
+						go func() {
+							if err := trayMgr.MenuClick(id, c.ID); err != nil {
+								fmt.Fprintln(os.Stderr, "tray menu click:", err)
+							}
+						}()
+					}
+				}
+				items = append(items, it)
+			}
+			if len(items) == 0 {
+				return
+			}
+			menu = ui.NewMenu(items...)
+			menu.Fit()
+			w, h := menu.Size()
+			if err := wayland.MenuOpen(x, w, h); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				menu = nil
+			}
+		}
+		showTrayMenu := func(i *ui.TrayIcon) {
+			id, x := i.ID, int(i.X)
+			node, err := trayMgr.Menu(id)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "tray menu:", err)
+				return
+			}
+			post(func() { openTrayMenu(id, node, x, nil) })
+		}
 		panel.Callbacks.OnTrayClick = func(i *ui.TrayIcon, b int) {
+			x, y := int32(i.X+i.Width/2), int32(0)
 			go func() {
-				if err := trayMgr.HandleClick(i.ID, 0, 0); err != nil {
+				menu, err := trayMgr.HandleClick(i.ID, x, y)
+				if err != nil {
 					fmt.Fprintln(os.Stderr, "tray click:", err)
+				}
+				if menu {
+					showTrayMenu(i)
 				}
 			}()
 		}
 		panel.Callbacks.OnTrayRightClick = func(i *ui.TrayIcon) {
+			x, y := int32(i.X+i.Width/2), int32(0)
 			go func() {
-				if err := trayMgr.HandleRightClick(i.ID, 0, 0); err != nil {
+				menu, err := trayMgr.HandleRightClick(i.ID, x, y)
+				if err != nil {
 					fmt.Fprintln(os.Stderr, "tray menu:", err)
+				}
+				if menu {
+					showTrayMenu(i)
 				}
 			}()
 		}
