@@ -31,6 +31,7 @@ type topInfo struct {
 	icon         *icons.Icon
 	state        uint32
 	ready        bool
+	outputs      map[int]bool
 }
 
 func main() {
@@ -58,17 +59,32 @@ func main() {
 		}
 	}
 
-	panel := ui.NewPanel(1920, ui.PanelHeight)
+	panels := map[int]*ui.Panel{}
 	tops := map[uint32]*topInfo{}
 	var order []uint32
-	dirty := true
+	dirty := map[int]bool{}
 	lastMinute := -1
+	numOutputs := 1
+	curOutput := 0
 
-	sync := func() {
-		panel.Taskbar.Tasks = panel.Taskbar.Tasks[:0]
+	markAll := func() {
+		for i := range panels {
+			dirty[i] = true
+		}
+	}
+
+	syncPanel := func(outputID int) {
+		p := panels[outputID]
+		if p == nil {
+			return
+		}
+		p.Taskbar.Tasks = p.Taskbar.Tasks[:0]
 		for _, id := range order {
 			t := tops[id]
 			if !t.ready {
+				continue
+			}
+			if numOutputs > 1 && len(t.outputs) > 0 && !t.outputs[outputID] {
 				continue
 			}
 			st := ui.TaskNormal
@@ -79,36 +95,46 @@ func main() {
 			if title == "" {
 				title = t.appID
 			}
-			panel.AddTask(strconv.Itoa(int(id)), title, nil, st)
+			p.AddTask(strconv.Itoa(int(id)), title, nil, st)
 			if t.icon != nil {
-				tk := panel.Taskbar.Tasks[len(panel.Taskbar.Tasks)-1]
+				tk := p.Taskbar.Tasks[len(p.Taskbar.Tasks)-1]
 				tk.Icon, tk.IconW, tk.IconH = t.icon.Data, t.icon.W, t.icon.H
 			}
 		}
-		panel.CalculateLayout()
-		dirty = true
+		p.CalculateLayout()
+		dirty[outputID] = true
+	}
+	sync := func() {
+		for i := range panels {
+			syncPanel(i)
+		}
 	}
 
-	redraw := func() {
-		pix, w, h, stride := wayland.Buffer()
+	redrawOutput := func(i int) {
+		p := panels[i]
+		if p == nil {
+			return
+		}
+		dirty[i] = false
+		pix, w, h, stride := wayland.Buffer(i)
 		if pix == nil {
 			return
 		}
-		if w != panel.Width {
-			panel.Width, panel.Height = w, h
-			panel.CalculateLayout()
+		if w != p.Width || h != p.Height {
+			p.Width, p.Height = w, h
+			p.Taskbar.Height = float64(h - 2*ui.PanelPaddingY)
+			p.CalculateLayout()
 		}
 		surf, err := render.NewImageSurface(pix, w, h)
 		if err != nil || stride != w*4 {
 			return
 		}
 		ctx := surf.NewContext()
-		panel.Render(ctx)
+		p.Render(ctx)
 		ctx.Destroy()
 		surf.Flush()
 		surf.Destroy()
-		wayland.Commit()
-		dirty = false
+		wayland.Commit(i)
 	}
 
 	topOf := func(t *ui.TaskButton) (uint32, *topInfo) {
@@ -118,7 +144,7 @@ func main() {
 		}
 		return uint32(id), tops[uint32(id)]
 	}
-	panel.Callbacks.OnTaskClick = func(t *ui.TaskButton, button int) {
+	onTaskClick := func(t *ui.TaskButton, button int) {
 		id, ti := topOf(t)
 		if ti == nil {
 			return
@@ -161,24 +187,28 @@ func main() {
 		wayland.MenuCommit()
 		menuDirty = false
 	}
-	panel.Callbacks.OnTaskRightClick = func(t *ui.TaskButton) {
+	onTaskRightClick := func(t *ui.TaskButton) {
 		id, ti := topOf(t)
 		if ti == nil {
 			return
 		}
-		toggle := ui.MenuItem{Label: "Minimaliseren", Action: func() { wayland.Minimize(id) }}
+		toggle := ui.MenuItem{Label: "Minimize", Action: func() { wayland.Minimize(id) }}
 		if ti.state&stateMinimized != 0 {
-			toggle = ui.MenuItem{Label: "Herstellen", Action: func() { wayland.Unminimize(id); wayland.Activate(id) }}
+			toggle = ui.MenuItem{Label: "Restore", Action: func() { wayland.Unminimize(id); wayland.Activate(id) }}
 		}
-		menu = ui.NewMenu(toggle, ui.MenuItem{Label: "Sluiten", Action: func() { wayland.Close(id) }})
+		menu = ui.NewMenu(toggle, ui.MenuItem{Label: "Close", Action: func() { wayland.Close(id) }})
 		w, h := menu.Size()
-		if err := wayland.MenuOpen(int(t.X), w, h); err != nil {
+		if err := wayland.MenuOpen(curOutput, int(t.X), w, h); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			menu = nil
 		}
 	}
-	panel.Callbacks.OnTaskScroll = func(t *ui.TaskButton, dir int) {
-		tasks := panel.Taskbar.Tasks
+	onTaskScroll := func(t *ui.TaskButton, dir int) {
+		p := panels[curOutput]
+		if p == nil {
+			return
+		}
+		tasks := p.Taskbar.Tasks
 		for i, tk := range tasks {
 			if tk == t {
 				n := tasks[(i+dir+len(tasks))%len(tasks)]
@@ -190,16 +220,54 @@ func main() {
 			}
 		}
 	}
-	panel.UpdateClock(time.Now())
+	var trayClick func(*ui.TrayIcon, int)
+	var trayRightClick func(*ui.TrayIcon)
+	newPanel := func(w, h int) *ui.Panel {
+		p := ui.NewPanel(w, h)
+		p.Taskbar.Height = float64(h - 2*ui.PanelPaddingY)
+		p.Callbacks.OnTaskClick = onTaskClick
+		p.Callbacks.OnTaskRightClick = onTaskRightClick
+		p.Callbacks.OnTaskScroll = onTaskScroll
+		p.Callbacks.OnTrayClick = func(i *ui.TrayIcon, b int) {
+			if trayClick != nil {
+				trayClick(i, b)
+			}
+		}
+		p.Callbacks.OnTrayRightClick = func(i *ui.TrayIcon) {
+			if trayRightClick != nil {
+				trayRightClick(i)
+			}
+		}
+		p.UpdateClock(time.Now())
+		return p
+	}
 
 	wayland.SetHandler(wayland.Handler{
-		Configure: func(w, h int) {
-			panel.Width, panel.Height = w, h
-			panel.Taskbar.Height = float64(h - 2*ui.PanelPaddingY)
-			panel.CalculateLayout()
-			redraw()
+		Configure: func(outputID, w, h int) {
+			if n := wayland.NumOutputs(); n > numOutputs {
+				numOutputs = n
+			}
+			p := panels[outputID]
+			if p == nil {
+				p = newPanel(w, h)
+				panels[outputID] = p
+			}
+			p.Width, p.Height = w, h
+			p.Taskbar.Height = float64(h - 2*ui.PanelPaddingY)
+			syncPanel(outputID)
+			redrawOutput(outputID)
 		},
-		Closed:        stop,
+		Fatal: func() {
+			fmt.Fprintln(os.Stderr, "required Wayland global removed, exiting")
+			stop()
+		},
+		Closed: func(outputID int) {
+			delete(panels, outputID)
+			delete(dirty, outputID)
+			for _, t := range tops {
+				delete(t.outputs, outputID)
+			}
+		},
 		MenuConfigure: func() { menuDirty = true },
 		MenuClosed:    func() { menu = nil },
 		MenuPointer: func(ev wayland.PointerEvent, x, y int, b uint32) {
@@ -235,7 +303,7 @@ func main() {
 			t := tops[id]
 			switch ev {
 			case wayland.TopNew:
-				tops[id] = &topInfo{}
+				tops[id] = &topInfo{outputs: map[int]bool{}}
 				order = append(order, id)
 				return
 			case wayland.TopTitle:
@@ -267,14 +335,29 @@ func main() {
 				sync()
 			}
 		},
-		Pointer: func(ev wayland.PointerEvent, x, y int, b uint32) {
+		ToplevelOutput: func(id uint32, outputID int, enter bool) {
+			if t := tops[id]; t != nil {
+				if enter {
+					t.outputs[outputID] = true
+				} else {
+					delete(t.outputs, outputID)
+				}
+				syncPanel(outputID)
+			}
+		},
+		Pointer: func(outputID int, ev wayland.PointerEvent, x, y int, b uint32) {
+			curOutput = outputID
+			panel := panels[outputID]
+			if panel == nil {
+				return
+			}
 			switch ev {
 			case wayland.PtrMotion, wayland.PtrEnter:
 				panel.HandleMouseMove(float64(x), float64(y))
-				dirty = true
+				dirty[outputID] = true
 			case wayland.PtrLeave:
 				panel.HandleMouseMove(-1, -1)
-				dirty = true
+				dirty[outputID] = true
 			case wayland.PtrScroll:
 				dir := 1
 				if b == 2 {
@@ -302,9 +385,24 @@ func main() {
 		trayMgr = nil
 	} else {
 		defer trayMgr.Close()
-		trayMgr.OnAdd = func(id string) { panel.AddTrayIcon(id, nil); dirty = true }
-		trayMgr.OnRemove = func(id string) { panel.RemoveTrayIcon(id); dirty = true }
-		trayMgr.OnIcon = func(id string, d []byte, w, h int) { panel.SetTrayIconPixmap(id, d, w, h); dirty = true }
+		trayMgr.OnAdd = func(id string) {
+			for _, p := range panels {
+				p.AddTrayIcon(id, nil)
+			}
+			markAll()
+		}
+		trayMgr.OnRemove = func(id string) {
+			for _, p := range panels {
+				p.RemoveTrayIcon(id)
+			}
+			markAll()
+		}
+		trayMgr.OnIcon = func(id string, d []byte, w, h int) {
+			for _, p := range panels {
+				p.SetTrayIconPixmap(id, d, w, h)
+			}
+			markAll()
+		}
 		var openTrayMenu func(id string, node *tray.MenuNode, x int, back func())
 		openTrayMenu = func(id string, node *tray.MenuNode, x int, back func()) {
 			var items []ui.MenuItem
@@ -341,7 +439,7 @@ func main() {
 			menu = ui.NewMenu(items...)
 			menu.Fit()
 			w, h := menu.Size()
-			if err := wayland.MenuOpen(x, w, h); err != nil {
+			if err := wayland.MenuOpen(curOutput, x, w, h); err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				menu = nil
 			}
@@ -355,7 +453,7 @@ func main() {
 			}
 			post(func() { openTrayMenu(id, node, x, nil) })
 		}
-		panel.Callbacks.OnTrayClick = func(i *ui.TrayIcon, b int) {
+		trayClick = func(i *ui.TrayIcon, b int) {
 			x, y := int32(i.X+i.Width/2), int32(0)
 			go func() {
 				menu, err := trayMgr.HandleClick(i.ID, x, y)
@@ -367,7 +465,7 @@ func main() {
 				}
 			}()
 		}
-		panel.Callbacks.OnTrayRightClick = func(i *ui.TrayIcon) {
+		trayRightClick = func(i *ui.TrayIcon) {
 			x, y := int32(i.X+i.Width/2), int32(0)
 			go func() {
 				menu, err := trayMgr.HandleRightClick(i.ID, x, y)
@@ -390,6 +488,9 @@ func main() {
 		os.Exit(1)
 	}
 	defer wayland.Disconnect()
+	if numOutputs = wayland.NumOutputs(); numOutputs == 0 {
+		numOutputs = 1
+	}
 	if err := wayland.Create(ui.PanelHeight); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -398,11 +499,15 @@ func main() {
 		drain()
 		if now := time.Now(); now.Minute() != lastMinute {
 			lastMinute = now.Minute()
-			panel.UpdateClock(now)
-			dirty = true
+			for _, p := range panels {
+				p.UpdateClock(now)
+			}
+			markAll()
 		}
-		if dirty {
-			redraw()
+		for i, d := range dirty {
+			if d {
+				redrawOutput(i)
+			}
 		}
 		if menuDirty {
 			drawMenu()

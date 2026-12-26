@@ -39,10 +39,12 @@ const (
 )
 
 type Handler struct {
-	Configure func(w, h int)
-	Closed    func()
-	Toplevel  func(id uint32, ev ToplevelEvent, s string, state uint32)
-	Pointer   func(ev PointerEvent, x, y int, button uint32)
+	Configure      func(outputID, w, h int)
+	Closed         func(outputID int)
+	Fatal          func()
+	Toplevel       func(id uint32, ev ToplevelEvent, s string, state uint32)
+	ToplevelOutput func(id uint32, outputID int, enter bool)
+	Pointer        func(outputID int, ev PointerEvent, x, y int, button uint32)
 
 	MenuConfigure func()
 	MenuClosed    func()
@@ -59,15 +61,22 @@ func SetHandler(h Handler) { mu.Lock(); hd = h; mu.Unlock() }
 func handler() Handler { mu.Lock(); defer mu.Unlock(); return hd }
 
 //export goOnConfigure
-func goOnConfigure(w, h C.int) {
+func goOnConfigure(outputID, w, h C.int) {
 	if f := handler().Configure; f != nil {
-		f(int(w), int(h))
+		f(int(outputID), int(w), int(h))
 	}
 }
 
 //export goOnClosed
-func goOnClosed() {
+func goOnClosed(outputID C.int) {
 	if f := handler().Closed; f != nil {
+		f(int(outputID))
+	}
+}
+
+//export goOnFatal
+func goOnFatal() {
+	if f := handler().Fatal; f != nil {
 		f()
 	}
 }
@@ -83,10 +92,17 @@ func goOnToplevel(id C.uint32_t, ev C.int, s *C.char, state C.uint32_t) {
 	}
 }
 
+//export goOnToplevelOutput
+func goOnToplevelOutput(id C.uint32_t, outputID C.int, enter C.int) {
+	if f := handler().ToplevelOutput; f != nil {
+		f(uint32(id), int(outputID), enter != 0)
+	}
+}
+
 //export goOnPointer
-func goOnPointer(ev C.int, x, y C.int, button C.uint32_t) {
+func goOnPointer(outputID C.int, ev C.int, x, y C.int, button C.uint32_t) {
 	if f := handler().Pointer; f != nil {
-		f(PointerEvent(ev), int(x), int(y), uint32(button))
+		f(int(outputID), PointerEvent(ev), int(x), int(y), uint32(button))
 	}
 }
 
@@ -111,9 +127,9 @@ func goOnMenuPointer(ev C.int, x, y C.int, button C.uint32_t) {
 	}
 }
 
-// MenuOpen opens a popup of w x h above the bar with its bottom-left corner at bar x position x.
-func MenuOpen(x, w, h int) error {
-	if C.bar_menu_open(C.int(x), C.int(w), C.int(h)) < 0 {
+// MenuOpen opens a popup of w x h above the bar of the given output with its bottom-left corner at bar x position x.
+func MenuOpen(outputID, x, w, h int) error {
+	if C.bar_menu_open(C.int(outputID), C.int(x), C.int(w), C.int(h)) < 0 {
 		return errors.New("cannot open popup menu")
 	}
 	return nil
@@ -161,12 +177,15 @@ func Minimize(id uint32)   { C.bar_toplevel_action(C.uint32_t(id), C.int(0)) }
 func Unminimize(id uint32) { C.bar_toplevel_action(C.uint32_t(id), C.int(1)) }
 func Close(id uint32)      { C.bar_toplevel_action(C.uint32_t(id), C.int(2)) }
 
-func Commit() { C.bar_commit() }
+func Commit(outputID int) { C.bar_commit(C.int(outputID)) }
+
+func NumOutputs() int { return int(C.bar_num_outputs()) }
 
 // Buffer returns the SHM pixel memory (ARGB8888) as a Go slice. Valid until the next Configure.
-func Buffer() (pix []byte, w, h, stride int) {
-	p := C.bar_data()
-	w, h, stride = int(C.bar_width()), int(C.bar_height()), int(C.bar_stride())
+func Buffer(outputID int) (pix []byte, w, h, stride int) {
+	o := C.int(outputID)
+	p := C.bar_data(o)
+	w, h, stride = int(C.bar_width(o)), int(C.bar_height(o)), int(C.bar_stride(o))
 	if p == nil || w <= 0 || h <= 0 || stride < w*4 {
 		return nil, 0, 0, 0
 	}

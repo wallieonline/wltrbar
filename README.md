@@ -1,11 +1,11 @@
-# wltrbar (WIP - Version 0.2)
+# wltrbar (WIP - Version 0.4)
 
 A tint2-style bar for wlroots-based Wayland compositors (labwc, sway, ...).
 C handles the Wayland protocol, Go handles layout and Cairo/Pango rendering, CGo connects them.
 
 ## Features
 
-- Bottom panel via `wlr-layer-shell` with an exclusive zone
+- Bottom panel via `wlr-layer-shell` with an exclusive zone, one bar per output (multi-monitor, with hot-plug)
 - Taskbar via `wlr-foreign-toplevel-management`, with app icons (PNG and SVG, via `.desktop` files and icon themes)
 - System tray (StatusNotifierItem over D-Bus) and a clock
 
@@ -22,6 +22,15 @@ Tray icons: left click activates the item, right click shows its menu. Items tha
 (submenus replace the popup, with a "Back" entry); other items are asked for their own `ContextMenu`.
 Icons are refreshed on `NewIcon`, `NewAttentionIcon` and `NewStatus`. Menu items fire on button release;
 clicking the bar while a menu is open closes it.
+
+## Multiple outputs
+
+Every `wl_output` gets its own bar, with its own panel state (layout, hover). A window is shown on the bar of the
+output(s) it is on (`wlr-foreign-toplevel` `output_enter` / `output_leave`); windows without output information
+are shown on every bar. The tray and clock appear on all bars. The right-click menu opens on the output the pointer
+was last on. Outputs can be plugged and unplugged while the bar runs; the bar keeps running when the last output
+disappears and recreates its bars when outputs return. It exits only when a required global (compositor, shm,
+seat, xdg_wm_base, layer shell, foreign toplevel) is removed.
 
 ## Requirements
 
@@ -61,4 +70,5 @@ libraries `libwayland-client`, `libcairo` and `libpangocairo` must be installed 
   a generic application icon (e.g., "application-x-executable") is used as a fallback instead of a gray placeholder.
 - Event handlers must be set with `wayland.SetHandler` before `wayland.Connect`, because the compositor
   announces existing windows during the initial roundtrips.
+- At most 16 outputs (`MAX_OUTPUTS` in `wayland/bar.h`).
 - No Go pointers are passed to C; callbacks use integers and C strings only.
